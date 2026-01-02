@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Test - Health Monitor</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 800px; margin: 0 auto; }
+        .card { background: white; padding: 20px; margin: 10px 0; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .status { padding: 8px 12px; border-radius: 4px; margin: 5px 0; }
+        .up { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .down { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .log { background: #f8f9fa; padding: 15px; height: 300px; overflow-y: auto; border: 1px solid #ddd; font-family: monospace; font-size: 12px; }
+        button { padding: 10px 15px; margin: 5px; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-primary { background: #007bff; color: white; }
+        .btn-success { background: #28a745; color: white; }
+        .btn-danger { background: #dc3545; color: white; }
+        input { padding: 8px; margin: 5px; border: 1px solid #ddd; border-radius: 4px; width: 300px; }
+        .connected { color: #28a745; font-weight: bold; }
+        .disconnected { color: #dc3545; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 Health Monitor - WebSocket Test</h1>
+        
+        <div class="card">
+            <h2>Conexión</h2>
+            <button class="btn-success" onclick="connectPublic()">Conectar WebSocket Público</button>
+            <button class="btn-primary" onclick="connectPrivate()">Conectar WebSocket Privado</button>
+            <button class="btn-danger" onclick="disconnect()">Desconectar</button>
+            <br><br>
+            <input type="text" id="tokenInput" placeholder="JWT Token para conexión privada">
+            <br>
+            <strong>Estado: <span id="status" class="disconnected">Desconectado</span></strong>
+        </div>
+        
+        <div class="card">
+            <h2>Health Checks en Tiempo Real</h2>
+            <div id="healthChecks"></div>
+        </div>
+        
+        <div class="card">
+            <h2>Log de Mensajes</h2>
+            <button onclick="clearLog()" style="float: right;">Limpiar Log</button>
+            <div id="log" class="log"></div>
+        </div>
+    </div>
+
+    <script>
+        let ws = null;
+        
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${time}] ${message}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+        
+        function clearLog() {
+            document.getElementById('log').innerHTML = '';
+        }
+        
+        function updateStatus(status, type = 'disconnected') {
+            const statusEl = document.getElementById('status');
+            statusEl.textContent = status;
+            statusEl.className = type;
+        }
+        
+        function connectPublic() {
+            if (ws) ws.close();
+            
+            log('🔄 Intentando conectar al WebSocket público...');
+            log('📍 URL: ws://localhost:8080/public/ws');
+            
+            try {
+                ws = new WebSocket('ws://localhost:8080/public/ws');
+                
+                ws.onopen = function() {
+                    updateStatus('Conectado (Público)', 'connected');
+                    log('✅ Conectado al WebSocket público');
+                };
+                
+                ws.onmessage = function(event) {
+                    try {
+                        const data = JSON.parse(event.data);
+                        handleMessage(data);
+                    } catch (e) {
+                        log('❌ Error parseando mensaje: ' + e.message);
+                        log('📄 Mensaje raw: ' + event.data);
+                    }
+                };
+                
+                ws.onclose = function(event) {
+                    updateStatus('Desconectado', 'disconnected');
+                    log(`❌ WebSocket cerrado. Código: ${event.code}, Razón: ${event.reason || 'Sin razón'}`);
+                    log(`📊 wasClean: ${event.wasClean}`);
+                };
+                
+                ws.onerror = function(error) {
+                    log('🚨 Error WebSocket: ' + JSON.stringify(error));
+                    log('🚨 Error type: ' + error.type);
+                    updateStatus('Error', 'disconnected');
+                };
+            } catch (e) {
+                log('💥 Error creando WebSocket: ' + e.message);
+            }
+        }
+        
+        function connectPrivate() {
+            const token = document.getElementById('tokenInput').value.trim();
+            if (!token) {
+                alert('Por favor ingresa un JWT token');
+                return;
+            }
+            
+            if (ws) ws.close();
+            
+            log('🔄 Intentando conectar al WebSocket privado...');
+            ws = new WebSocket(`ws://localhost:8080/ws?token=${token}`);
+            
+            ws.onopen = function() {
+                updateStatus('Conectado (Privado)', 'connected');
+                log('✅ Conectado al WebSocket privado con autenticación');
+            };
+            
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleMessage(data);
+                } catch (e) {
+                    log('❌ Error parseando mensaje: ' + e.message);
+                }
+            };
+            
+            ws.onclose = function(event) {
+                updateStatus('Desconectado', 'disconnected');
+                log(`❌ WebSocket cerrado. Código: ${event.code}, Razón: ${event.reason || 'Sin razón'}`);
+            };
+            
+            ws.onerror = function(error) {
+                log('🚨 Error WebSocket: ' + error);
+                updateStatus('Error', 'disconnected');
+            };
+        }
+        
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+                log('🔌 Desconectado manualmente');
+            }
+        }
+        
+        function handleMessage(data) {
+            log(`📨 Mensaje recibido - Tipo: ${data.type}`);
+            
+            if (data.type === 'health_check') {
+                updateHealthCheck(data.data);
+                log(`💓 Health Check: ${data.data.endpoint_id} - ${data.data.status}`);
+            } else if (data.type === 'endpoint_update') {
+                log(`🔄 Endpoint ${data.data.action}: ${data.data.endpoint ? data.data.endpoint.name || data.data.endpoint.id : 'unknown'}`);
+            } else {
+                log(`❓ Mensaje desconocido: ${JSON.stringify(data)}`);
+            }
+        }
+        
+        function updateHealthCheck(check) {
+            const healthDiv = document.getElementById('healthChecks');
+            const statusClass = check.status === 'UP' ? 'up' : 'down';
+            const emoji = check.status === 'UP' ? '✅' : '❌';
+            const responseTime = Math.round(check.response_time / 1000000);
+            
+            const checkId = `check-${check.endpoint_id}`;
+            let existingDiv = document.getElementById(checkId);
+            
+            const html = `
+                <div class="status ${statusClass}" id="${checkId}">
+                    ${emoji} <strong>${check.endpoint_id}</strong> | 
+                    ${check.status} | 
+                    ${responseTime}ms | 
+                    HTTP ${check.status_code || 'N/A'} | 
+                    ${new Date(check.checked_at).toLocaleTimeString()}
+                    ${check.error ? `<br><small>Error: ${check.error}</small>` : ''}
+                </div>
+            `;
+            
+            if (existingDiv) {
+                existingDiv.outerHTML = html;
+            } else {
+                healthDiv.innerHTML += html;
+            }
+        }
+        
+        // Auto-conectar al público al cargar
+        window.onload = function() {
+            log('🚀 Página cargada. Listo para conectar.');
+            log('🔍 Verificando si el servidor está corriendo...');
+            
+            // Test si el servidor HTTP está corriendo
+            fetch('http://localhost:8080/public/health')
+                .then(response => {
+                    if (response.ok) {
+                        log('✅ Servidor HTTP respondiendo correctamente');
+                    } else {
+                        log('⚠️ Servidor HTTP responde pero con error: ' + response.status);
+                    }
+                })
+                .catch(error => {
+                    log('❌ Error conectando al servidor HTTP: ' + error.message);
+                    log('💡 ¿Está corriendo el servidor en puerto 8080?');
+                });
+        };
+        
+        // Limpiar al cerrar
+        window.onbeforeunload = function() {
+            if (ws) ws.close();
+        };
+    </script>
+</body>
+</html>

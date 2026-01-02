@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Health Monitor WebSocket Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        .status { padding: 10px; margin: 5px 0; border-radius: 5px; }
+        .up { background-color: #d4edda; color: #155724; }
+        .down { background-color: #f8d7da; color: #721c24; }
+        .log { background-color: #f8f9fa; padding: 10px; height: 300px; overflow-y: scroll; border: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+    <h1>🔍 Health Monitor - WebSocket Test</h1>
+    
+    <div>
+        <button onclick="connectPublic()">Conectar WebSocket Público</button>
+        <button onclick="connectPrivate()">Conectar WebSocket Privado</button>
+        <button onclick="disconnect()">Desconectar</button>
+    </div>
+    
+    <h2>Estado de Conexión: <span id="status">Desconectado</span></h2>
+    
+    <h2>Health Checks en Tiempo Real:</h2>
+    <div id="healthChecks"></div>
+    
+    <h2>Log de Mensajes:</h2>
+    <div id="log" class="log"></div>
+
+    <script>
+        let ws = null;
+        
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const time = new Date().toLocaleTimeString();
+            logDiv.innerHTML += `[${time}] ${message}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+        
+        function updateStatus(status) {
+            document.getElementById('status').textContent = status;
+        }
+        
+        function connectPublic() {
+            if (ws) ws.close();
+            
+            ws = new WebSocket('ws://localhost:8080/public/ws');
+            
+            ws.onopen = function() {
+                updateStatus('Conectado (Público)');
+                log('✅ Conectado al WebSocket público');
+            };
+            
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                handleMessage(data);
+            };
+            
+            ws.onclose = function() {
+                updateStatus('Desconectado');
+                log('❌ WebSocket desconectado');
+            };
+            
+            ws.onerror = function(error) {
+                log('🚨 Error: ' + error);
+            };
+        }
+        
+        function connectPrivate() {
+            const token = prompt('Ingresa tu JWT token:');
+            if (!token) return;
+            
+            if (ws) ws.close();
+            
+            ws = new WebSocket('ws://localhost:8080/ws');
+            
+            ws.onopen = function() {
+                updateStatus('Conectado (Privado)');
+                log('✅ Conectado al WebSocket privado');
+            };
+            
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                handleMessage(data);
+            };
+            
+            ws.onclose = function() {
+                updateStatus('Desconectado');
+                log('❌ WebSocket desconectado');
+            };
+            
+            ws.onerror = function(error) {
+                log('🚨 Error: ' + error);
+            };
+        }
+        
+        function disconnect() {
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+        }
+        
+        function handleMessage(data) {
+            log(`📨 Mensaje recibido: ${data.type}`);
+            
+            if (data.type === 'health_check') {
+                updateHealthCheck(data.data);
+            } else if (data.type === 'endpoint_update') {
+                log(`🔄 Endpoint ${data.data.action}: ${data.data.endpoint.name}`);
+            }
+        }
+        
+        function updateHealthCheck(check) {
+            const healthDiv = document.getElementById('healthChecks');
+            const statusClass = check.status === 'UP' ? 'up' : 'down';
+            const emoji = check.status === 'UP' ? '✅' : '❌';
+            
+            const existingDiv = document.getElementById(`check-${check.endpoint_id}`);
+            const html = `
+                <div class="status ${statusClass}">
+                    ${emoji} <strong>${check.endpoint_id}</strong> | 
+                    ${check.status} | 
+                    ${Math.round(check.response_time / 1000000)}ms | 
+                    HTTP ${check.status_code} | 
+                    ${new Date(check.checked_at).toLocaleTimeString()}
+                    ${check.error ? `<br>Error: ${check.error}` : ''}
+                </div>
+            `;
+            
+            if (existingDiv) {
+                existingDiv.outerHTML = html;
+            } else {
+                healthDiv.innerHTML += html;
+            }
+        }
+    </script>
+</body>
+</html>

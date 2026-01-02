@@ -1,0 +1,5 @@
+postgres_data/
+backups/
+*.log
+.env
+go.sum
